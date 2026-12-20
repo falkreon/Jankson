@@ -36,11 +36,13 @@ public class RootParserContext implements ParserContext {
 	
 	private final JsonReaderOptions options;
 	private boolean complete = false;
+	private Boolean bareRootObject;
 	
 	private String bufferedKey = null;
 	
 	public RootParserContext(JsonReaderOptions options) {
 		this.options = options;
+		this.bareRootObject = options.isBareRootObject() ? null : Boolean.FALSE;
 	}
 	
 	@Override
@@ -56,17 +58,31 @@ public class RootParserContext implements ParserContext {
 					elementConsumer.accept(StructuredData.primitive(bufferedKey));
 					bufferedKey = null;
 				}
+				if (bareRootObject == Boolean.TRUE) {
+					// We must close the object if we are a bare root object
+					elementConsumer.accept(StructuredData.OBJECT_END);
+				}
 				elementConsumer.accept(StructuredData.EOF);
 			}
-			case '{' -> pusher.accept(new ObjectParserContext(options));
-			case '[' -> pusher.accept(new ArrayParserContext(options));
+			case '{' -> {
+				pusher.accept(new ObjectParserContext(options));
+				if (bareRootObject == null) bareRootObject = Boolean.FALSE;
+			}
+			case '[' -> {
+				pusher.accept(new ArrayParserContext(options));
+				if (bareRootObject == null) bareRootObject = Boolean.FALSE;
+			}
 			default -> {
-				if (ch == options.getKeyValueSeparator()) {
-					if (bufferedKey != null && options.isBareRootObject()) {
-						elementConsumer.accept(StructuredData.objectKey(bufferedKey));
-						bufferedKey = null;
-						// Next thing will be a Value, but it'll be caught by the next parse call.
+				if (ch == options.getKeyValueSeparator() && bareRootObject != Boolean.FALSE) {
+					if (bareRootObject == null) {
+						pusher.accept(new ObjectParserContext(options));
+						elementConsumer.accept(StructuredData.OBJECT_START);
+						bareRootObject = Boolean.TRUE;
 					}
+					elementConsumer.accept(StructuredData.objectKey(bufferedKey));
+					bufferedKey = null;
+					reader.read();
+					// Next thing will be a Value, but it'll be caught by the next parse call.
 					break;
 				}
 				
@@ -88,6 +104,39 @@ public class RootParserContext implements ParserContext {
 					} else {
 						elementConsumer.accept(StructuredData.primitive(s));
 					}
+				} else {
+					if (bareRootObject != Boolean.FALSE && options.isUnquotedKeys()) {
+						// If we get here, we might just have received a root key!
+						// So we should try to parse it before failing the parse.
+						int readLen = 1;
+						int keyCodepoint;
+						while ((keyCodepoint = reader.peek(readLen)) != -1 &&
+								keyCodepoint != options.getKeyValueSeparator() &&
+								keyCodepoint != '\r' && keyCodepoint != '\n' &&
+								keyCodepoint != '{' && keyCodepoint != '[') {
+							readLen++;
+						}
+						if (keyCodepoint != -1 && keyCodepoint != '\r' && keyCodepoint != '\n') {
+							if (bareRootObject == null) {
+								pusher.accept(new ObjectParserContext(options));
+								elementConsumer.accept(StructuredData.OBJECT_START);
+								bareRootObject = Boolean.TRUE;
+							}
+							String rawObjectKey = reader.readString(readLen - 1);
+							String objectKey = rawObjectKey.stripTrailing();
+							elementConsumer.accept(StructuredData.objectKey(objectKey));
+							if (rawObjectKey.length() != objectKey.length()) {
+								elementConsumer.accept(StructuredData.whitespace(
+										rawObjectKey.substring(objectKey.length())));
+							}
+							if (keyCodepoint == options.getKeyValueSeparator()) {
+								reader.read();
+							}
+							// Next thing will be a Value, but it'll be caught by the next parse call.
+							return;
+						}
+					}
+					throw new SyntaxError("Unable to handle root context char: '" + ch + "'");
 				}
 			}
 		}

@@ -33,7 +33,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
 
+import blue.endless.jankson.api.document.ObjectElement;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -43,6 +45,7 @@ import blue.endless.jankson.api.document.ArrayElement;
 import blue.endless.jankson.api.document.PrimitiveElement;
 import blue.endless.jankson.api.document.ValueElement;
 import blue.endless.jankson.api.io.json.JsonReaderOptions;
+import org.junit.jupiter.api.Timeout;
 
 public class TestJsonReader {
 	
@@ -155,5 +158,13 @@ public class TestJsonReader {
 		record Release(String id, String releaseTime, String resources, String time, String type, String url) {}
 		Release[] releases = Jankson.readJson(new StringReader(subject), JsonReaderOptions.UNSPECIFIED, Release[].class);
 		//System.out.println(Arrays.toString(releases));
+	}
+
+	@Test
+	@Timeout(value = 500, unit = TimeUnit.MILLISECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+	public void testReadBareObject() throws SyntaxError, IOException {
+		ObjectElement result = Jankson.readJsonObject("key: \"value\"",
+				JsonReaderOptions.builder().setBareRootObject(true).setUnquotedKeys(true).build());
+		Assertions.assertEquals("value", result.getPrimitive("key").asString().orElseThrow());
 	}
 }
