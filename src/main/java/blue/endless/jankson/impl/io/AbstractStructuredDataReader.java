@@ -85,8 +85,26 @@ public abstract class AbstractStructuredDataReader implements StructuredDataRead
 	
 	@Override
 	public StructuredData next() throws SyntaxError, IOException {
+		// If the parser get into an invalid state, character and line will keep being the same.
+		int lastLine = src.getLine();
+		int lastCharacter = src.getCharacter();
+		int lastStackSize = contextStack.size();
 		while(readQueue.isEmpty()) {
 			readNext();
+			int nextLine = src.getLine();
+			int nextCharacter = src.getCharacter();
+			int nextStackSize = contextStack.size();
+			if (nextLine == lastLine && nextCharacter == lastCharacter &&
+					nextStackSize == lastStackSize && readQueue.isEmpty()) {
+				// If we ever reach there, we are stuck in a parser loop.
+				// Meaning if we don't break out of it that it will cause
+				// the method to hang forever without ever returning.
+				throw new IOException("Parser looping detected at line " +
+						nextLine + " character " + nextCharacter);
+			}
+			lastLine = nextLine;
+			lastCharacter = nextCharacter;
+			lastStackSize = nextStackSize;
 		}
 		if (hasNext()) {
 			return readQueue.pop();
