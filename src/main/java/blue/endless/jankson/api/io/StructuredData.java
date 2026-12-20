@@ -24,8 +24,10 @@
 
 package blue.endless.jankson.api.io;
 
+import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
+import blue.endless.jankson.api.document.BooleanElement;
 import blue.endless.jankson.api.document.CommentElement;
 import blue.endless.jankson.api.document.CommentType;
 import blue.endless.jankson.api.document.PrimitiveElement;
@@ -41,14 +43,18 @@ import blue.endless.jankson.api.document.PrimitiveElement;
  */
 public record StructuredData(Type type, @Nullable Object value) {
 	
-	public static StructuredData primitive(PrimitiveElement value) {
+	public static StructuredData primitive(@Nonnull PrimitiveElement value) {
 		if (value.isNull()) return NULL;
+		if (value.getClass() == BooleanElement.class)
+			return value.orElse(false) ? TRUE : FALSE;
 		return new StructuredData(Type.PRIMITIVE, value.getValue().get());
 	}
 	
 	public static StructuredData primitive(Object value) {
-		Object sanitized = PrimitiveElement.box(value).getValue().get();
-		return new StructuredData(Type.PRIMITIVE, sanitized);
+		if (value == null) return NULL;
+		if (value == Boolean.TRUE) return TRUE;
+		if (value == Boolean.FALSE) return FALSE;
+		return primitive(PrimitiveElement.box(value));
 	}
 	
 	public static StructuredData objectKey(String name) {
@@ -70,6 +76,8 @@ public record StructuredData(Type type, @Nullable Object value) {
 	public static final StructuredData NEWLINE      = new StructuredData(Type.NEWLINE, null);
 	public static final StructuredData EOF          = new StructuredData(Type.EOF, null);
 	public static final StructuredData NULL         = new StructuredData(Type.PRIMITIVE, null);
+	public static final StructuredData TRUE         = new StructuredData(Type.PRIMITIVE, Boolean.TRUE);
+	public static final StructuredData FALSE        = new StructuredData(Type.PRIMITIVE, Boolean.FALSE);
 	
 	
 	public boolean isPrimitive() {
